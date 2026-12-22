@@ -8,5 +8,5 @@ search_enabled: true
 heading_anchors: true
 aux_links:
   "Source on GitHub":
-    - "https://github.com/OWNER/maschine-plus-mods"
+    - "https://github.com/Kosheqi/maschine-plus-mods"
 footer_content: "Community project, not affiliated with Native Instruments, inMusic, Arturia or Ableton. All trademarks belong to their owners."

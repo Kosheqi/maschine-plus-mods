@@ -10,7 +10,7 @@ Custom Resources).
 - **Instrument Panels**: hardware-style panels for 12 instruments (Monark, Prism, Massive, FM8, …), an add-on to the
   CreativeCave PANEL page.
 
-**Documentation: see the [project site](docs/index.md)** (GitHub Pages).
+**Documentation: https://kosheqi.github.io/maschine-plus-mods/**
 
 ```bash
 ./install.sh export          # Ableton export + MiniFreak capture
