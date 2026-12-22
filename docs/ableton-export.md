@@ -38,10 +38,16 @@ ableton-export/mac-app/build.sh        # builds "Maschine to Ableton.app" into /
 
 1. **Save the project** on the Maschine (plug-in settings are read from the saved file).
 2. **File → EXPORT → ABLETON.** The screen shows the progress. Maschine also renders every sound to audio; this takes a few seconds per scene.
-3. On the Mac, open **Maschine to Ableton**. It copies new exports over Wi-Fi to
-   `~/Music/Ableton/User Library/Live Sets/Maschine Exports/<Project> Project/` and opens the newest one in Live.
+3. On the Mac, open **Maschine to Ableton**. It copies new exports to
+   `~/Music/Ableton/User Library/Live Sets/Maschine Exports/<Project> Project/` and opens the newest one in Live:
+   - **from the SD card**, when the Maschine+ card is in the Mac (no setup needed), or
+   - **over Wi-Fi**, with SSH enabled on the Maschine+ (see [Before you start](setup.md)).
 
-The set is also on the SD card under `Ableton Exports/<Project> Project/`, with an `export-log.txt` that lists what happened to every sound.
+Without the app: the set is on the SD card under `Ableton Exports/<Project> Project/`. That folder is complete
+(samples and renders inside), so you can also copy it to the Mac yourself and open the `.als` in Live. The app adds
+skipping of exports you already have, the Live Backups below, and a warning when the project changed after its export.
+
+Next to the set, `export-log.txt` lists what happened to every sound.
 
 ## What ends up in Live
 

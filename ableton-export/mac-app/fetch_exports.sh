@@ -1,33 +1,47 @@
 #!/bin/bash
-# Copies new or changed Ableton exports from the Maschine+ (over Wi-Fi, SSH) to the Mac.
+# Copies new or changed Ableton exports from the Maschine+ to the Mac: from its SD card when that is in the Mac
+# (any volume with "Ableton Exports" next to "Native Instruments"), else over Wi-Fi (SSH).
 # Output for the app, one line each:  FETCHED<TAB><project><TAB><.als path> | REPLACED<TAB><project><TAB><.als path><TAB>
 #   <backup folder of the Live version> | SKIPPED<TAB><project> | ERROR<TAB><text>
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOSTS="${MASCHINE_HOST:-maschine-plus.local}"
-REMOTE="/run/media/mmcblk0p1/Ableton Exports"
+SD=/run/media/mmcblk0p1
 DEST="${MASCHINE_DEST:-$HOME/Music/Ableton/User Library/Live Sets/Maschine Exports}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=6 -o ServerAliveInterval=10)
 
-HOST=""
-for H in $HOSTS; do
-    if ssh "${SSH_OPTS[@]}" "root@$H" true 2>/dev/null; then HOST=$H; break; fi
+# on_maschine <command>: runs a shell command where the exports are (the Maschine over SSH, or the card here)
+CARD="${MASCHINE_CARD:-}"
+[ -n "$CARD" ] || for V in /Volumes/*; do
+    [ -d "$V/Ableton Exports" ] && [ -d "$V/Native Instruments" ] && { CARD="$V"; break; }
 done
-if [ -z "$HOST" ]; then
-    printf 'ERROR\tThe Maschine+ is not reachable. Is it switched on, in the same Wi-Fi, and is SSH enabled (Settings > System)?\n'
-    exit 1
+if [ -n "$CARD" ]; then
+    SD="$CARD"; MTIME='stat -f %m'; TAR="COPYFILE_DISABLE=1 tar --exclude '._*'"
+    on_maschine() { sh -c "$1"; }
+else
+    HOST=""
+    for H in $HOSTS; do
+        if ssh "${SSH_OPTS[@]}" "root@$H" true 2>/dev/null; then HOST=$H; break; fi
+    done
+    if [ -z "$HOST" ]; then
+        printf 'ERROR\tThe Maschine+ is not reachable. Is it switched on, in the same Wi-Fi, and is SSH enabled (Settings > System)? Or put its SD card in this Mac.\n'
+        exit 1
+    fi
+    MTIME='stat -c %Y'; TAR=tar
+    on_maschine() { ssh "${SSH_OPTS[@]}" "root@$HOST" "$1" < /dev/null; }
 fi
+REMOTE="$SD/Ableton Exports"
 
 # "<mtime> <project folder>" for every exported set on the Maschine
-LIST=$(ssh "${SSH_OPTS[@]}" "root@$HOST" "cd \"$REMOTE\" 2>/dev/null || exit 0; for D in *\\ Project; do [ -d \"\$D\" ] || continue; for A in \"\$D\"/*.als; do [ -f \"\$A\" ] && echo \"\$(stat -c %Y \"\$A\") \$D\"; done; done")
+LIST=$(on_maschine "cd \"$REMOTE\" 2>/dev/null || exit 0; for D in *\\ Project; do [ -d \"\$D\" ] || continue; for A in \"\$D\"/*.als; do [ -f \"\$A\" ] && echo \"\$($MTIME \"\$A\") \$D\"; done; done")
 if [ -z "$LIST" ]; then
     printf 'ERROR\tNo exports found on the Maschine yet. Export with File > EXPORT > ABLETON first.\n'
     exit 1
 fi
 
 # projects saved on the Maschine after their last export: their newest changes aren't in any export yet
-PROJ="/run/media/mmcblk0p1/Native Instruments/Maschine 3/Projects"
-ssh "${SSH_OPTS[@]}" "root@$HOST" "cd \"$REMOTE\" 2>/dev/null || exit 0; for D in *\\ Project; do N=\"\${D% Project}\"; for A in \"\$D\"/*.als; do P=\"$PROJ/\$N.mxprj\"; [ -f \"\$A\" ] && [ -f \"\$P\" ] && [ \$(stat -c %Y \"\$P\") -gt \$(( \$(stat -c %Y \"\$A\") + 60 )) ] && echo \"\$N\"; done; done" < /dev/null |
+PROJ="$SD/Native Instruments/Maschine 3/Projects"
+on_maschine "cd \"$REMOTE\" 2>/dev/null || exit 0; for D in *\\ Project; do N=\"\${D% Project}\"; for A in \"\$D\"/*.als; do P=\"$PROJ/\$N.mxprj\"; [ -f \"\$A\" ] && [ -f \"\$P\" ] && [ \$($MTIME \"\$P\") -gt \$(( \$($MTIME \"\$A\") + 60 )) ] && echo \"\$N\"; done; done" |
 while read -r N; do [ -n "$N" ] && printf 'STALE\t%s\n' "$N"; done
 
 mkdir -p "$DEST"
@@ -40,7 +54,7 @@ while read -r STAMP DIR; do
     fi
     TMP="$DEST/.incoming-$$"
     rm -rf "$TMP"; mkdir -p "$TMP"
-    if ! ssh "${SSH_OPTS[@]}" "root@$HOST" "cd \"$REMOTE\" && tar -cf - \"$DIR\"" < /dev/null | tar -xf - -C "$TMP" 2> "$TMP.err" || [ ! -d "$TMP/$DIR" ]; then
+    if ! on_maschine "cd \"$REMOTE\" && $TAR -cf - \"$DIR\"" | tar -xf - -C "$TMP" 2> "$TMP.err" || [ ! -d "$TMP/$DIR" ]; then
         if grep -q "No space left" "$TMP.err"; then
             printf 'ERROR\tCopying "%s" failed: your Mac'"'"'s disk is full. Free some space and try again; nothing was changed.\n' "$DIR"
         else

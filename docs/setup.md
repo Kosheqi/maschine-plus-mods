@@ -21,7 +21,7 @@ This writes `Native Instruments/Maschine Resources/Built-in/3.7.3` to the card. 
 
 ## 3. Choose how the installer reaches the Maschine
 
-**Over Wi-Fi (recommended, needed for the Mac app and the MiniFreak capture):**
+**Over Wi-Fi (recommended; needed to install the MiniFreak USB rule):**
 
 1. On the Maschine+, enable SSH: **Settings → System**.
 2. On the Mac, check that `ssh root@maschine-plus.local` connects, and install your key so no password is asked each time:
