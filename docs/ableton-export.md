@@ -7,6 +7,26 @@ nav_order: 3
 
 Turn a Maschine+ project into an Ableton Live set, on the Maschine itself.
 
+## Your plug-ins come along, with every setting
+{: .highlight }
+
+The export doesn't just copy notes: **Massive, FM8 and every Reaktor instrument open in Live as the same plug-in, with exactly the
+sound you dialled in on the Maschine.** Every knob and every tweak, no preset needed. The full plug-in state is read from the
+saved project.
+
+| On the Maschine | In Live |
+|---|---|
+| **Massive** | Massive with your sound |
+| **FM8** | FM8 with your sound |
+| **Monark, Prism, Carbon 2, Lazerbass, Retro Machines, Space Drone, …** (all Reaktor instruments) | Reaktor 6 with the instrument loaded and all its settings |
+| **Raum, Replika, Solid Bus Comp, FM8 FX, Reaktor FX** (effect plug-ins) | The same plug-in with its settings |
+| Maschine's own effects (EQ, compressor, reverb, delay, …) | The closest Live device, settings translated |
+| **Arturia MiniFreak** (hardware, via the [ARTURIA button](minifreak.md)) | MiniFreak V with the captured sound |
+
+**Save the project before exporting**: the settings come from the saved file. The plug-ins have to be installed on
+the Mac. Other plug-ins, such as Kontakt, and Maschine's internal synths get a MIDI track with your notes plus an
+exact audio render of the sound.
+
 ## Install
 
 ```bash
@@ -28,7 +48,7 @@ The set is also on the SD card under `Ableton Exports/<Project> Project/`, with 
 | Maschine | Live |
 |---|---|
 | Group | Group track, with its colour |
-| Sound with a plug-in (Massive, FM8, Reaktor, Monark, …) | MIDI track with the same plug-in and **all its settings** (the full plug-in state from the saved project, so your tweaks come along) |
+| Sound with a plug-in (Massive, FM8, Reaktor instruments such as Monark) | MIDI track with the same plug-in and **all its settings** ([see above](#your-plug-ins-come-along-with-every-setting)) |
 | Sampler sound | Simpler with the sample, root key, envelope and play range |
 | Kit (several one-shot sounds) | Drum Rack, one pad per sound |
 | Multi-zone sampler | Sampler |
