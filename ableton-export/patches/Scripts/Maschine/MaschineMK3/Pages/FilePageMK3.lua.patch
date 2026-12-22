@@ -1,0 +1,538 @@
+--- a/Scripts/Maschine/MaschineMK3/Pages/FilePageMK3.lua
++++ b/Scripts/Maschine/MaschineMK3/Pages/FilePageMK3.lua
+@@ -38,7 +38,7 @@
+ 
+     local SaveAsText = NI.APP.isHeadless() and "SAVE AS" or "SAVE"
+     self.Screen:styleScreen(self.Screen.ScreenLeft, {"FILE", "NEW", SaveAsText, "SAVE COPY"}, "HeadButton", false, true)
+-    self.Screen:styleScreen(self.Screen.ScreenRight, {"EXPORT AUDIO", "", "RECENT", "LOAD"}, "HeadButton", "HeadButton", false, false)
++    self.Screen:styleScreen(self.Screen.ScreenRight, {"EXPORT", "", "PROJECTS", "LOAD"}, "HeadButton", "HeadButton", false, false)
+     self.Screen.ScreenButton[1]:style("FILE", "HeadPin")
+ 
+     self.Screen.ScreenLeft.InfoBar:setMode("FilePageProjectName")
+@@ -63,21 +63,271 @@
+         NI.GUI.enableCropModeForLabel(ListItem)
+     end
+ 
++    -- all projects in the Projects folder, newest first (the recent list only keeps 10); recent list as fallback
++    self.Projects = {}
+     local loadRecentsFn = function(ListItem, Index)
+-        ListItem:setText(NI.APP.getRecentFilenameAt(Index))
++        local P = self.Projects[Index + 1]
++        ListItem:setText(P and P.label or NI.APP.getRecentFilenameAt(Index))
+     end
+ 
+-    NI.GUI.connectVector(self.RecentFiles, function() return NI.APP.getRecentFilesSize() end, setupRecentsFn, loadRecentsFn)
++    NI.GUI.connectVector(self.RecentFiles, function() return self:listSize() end, setupRecentsFn, loadRecentsFn)
++    self:refreshProjects()
+ 
++    -- Ableton export status (shown instead of the recent list while the export menu is open)
++    -- (a list like the recent files list: MultilineLabels have no style on this page and draw nothing)
++    self.ExportLines = {}
++    self.ExportText = NI.GUI.insertLabelVector(self.Screen.ScreenRight.DisplayBar, "ResultList")
++    self.ExportText:style(false, '')
++    self.ExportText:getScrollbar():setAutohide(true)
++    self.ExportText:getScrollbar():setShowIncDecButtons(false)
++    NI.GUI.connectVector(self.ExportText,
++        function() return #self.ExportLines end,
++        function(ListItem) ListItem:style("", "RecentFileListItem") NI.GUI.enableCropModeForLabel(ListItem) end,
++        function(ListItem, Index) ListItem:setText(self.ExportLines[Index + 1] or "") end)
++    self.ExportText:setVisible(false)
++    self.ExportResult = nil
++
++    self.ExportMenu = false
++    self.ExportStatus = nil
++
+     self:setRecentsEnabled(true)
++
++end
++
++------------------------------------------------------------------------------------------------------------------------
++-- Export menu: EXPORT -> AUDIO (the original audio export) | ABLETON (Live set to the SD card)
++--                        | SAMPLES (find the open project's missing samples, then FIX relinks them) | BACK
++
++function FilePageMK3:setExportText(Text)
++
++    self.ExportLines = {}
++    for Line in (tostring(Text) .. "\n"):gmatch("(.-)\n") do
++        while #Line > 44 do
++            local Cut = Line:sub(1, 44):match("^.*()[ /,]") or 44
++            self.ExportLines[#self.ExportLines + 1] = Line:sub(1, Cut)
++            Line = Line:sub(Cut + 1)
++        end
++        self.ExportLines[#self.ExportLines + 1] = Line
++    end
++    self.ExportText:setFocusItem(0)
++    self.ExportText:setAlign()
++    pcall(function() self.ExportText:forceAlign() end)
++
++end
++
++function FilePageMK3:setExportMenu(Open)
++
++    self.ExportMenu = Open
++    if not Open then
++        self.ExportStatus = nil; self.ExportResult = nil
++        if not self.FixJob then self.FixReady = nil end  -- a found FIX belongs to this visit
++    end
++    self:setExportText(self.ExportStatus or "ABLETON: Live set with groups, sounds,\nsamples and patterns, written to\nSD card/Ableton Exports\nAUDIO: the usual audio export\nSAMPLES: find this project's missing\nsamples on the Maschine and relink them")
++    self.ExportText:setVisible(Open)
++    self.Screen.ScreenRight.DisplayBar:setFlex(Open and self.ExportText or self.RecentFiles)
++    self:setRecentsEnabled(not Open)
++    self:updateScreenButtons()
++
++end
++
++function FilePageMK3:exportAbleton()
++
++    if self.ExportJob or self.FixJob then return end  -- already running
++    local Ok, Export = pcall(require, "Scripts/Shared/AbletonExport/Export")
++    local ROk, Render = pcall(require, "Scripts/Shared/AbletonExport/Render")
++    if not Ok then
++        self:exportFinished(false, "Export to Ableton could not start:\n" .. tostring(Export))
++        return
++    end
++    self.ExportJob = { Export = Export, Render = ROk and Render or nil, Step = "begin", Tick = 0 }
++    self.ExportResult = nil
++    self:setExportText("Exporting to Ableton...\n\nreading the project")
++    self:updateScreenButtons()
++    self.Controller:setTimer(self, 2)
++
++end
++
++-- one step of the export per timer call, so the screen can show progress in between
++function FilePageMK3:onTimer()
++
++    if self.OpenJob then self:checkOpenJob() return end
++    if self.FixJob then self:fixPoll() return end
++    local J = self.ExportJob
++    if not J then return end
++    local Ok, Err = pcall(function() self:exportStep(J) end)
++    if not Ok then
++        self:exportFinished(false, "Export to Ableton failed:\n" .. tostring(Err))
++        return
++    end
++    if self.ExportJob then self.Controller:setTimer(self, J.Wait or 3) end
++
++end
++
++function FilePageMK3:exportStep(J)
++
++    local Export, Render = J.Export, J.Render
++    J.Tick = J.Tick + 1
++    J.Wait = 3
++
++    if J.Step == "begin" then
++        J.Job = Export.begin()
++        if J.Job.failed then
++            self:exportFinished(Export.complete(J.Job))
++            return
++        end
++        if Render and Export.RENDER_AUDIO then
++            self:setExportText("Exporting to Ableton...\n\nrendering every sound to audio\n(Maschine shows its progress)")
++            -- in the Timeline Maschine renders the timeline loop, not each scene: Idea Space for the render
++            J.BackToTimeline = Render.showIdeas(J.Job.Log)
++            if J.BackToTimeline then J.Wait = 15 end  -- the view changes in the audio engine, a moment later
++            J.Step = "render"
++        else
++            J.Step = "write"
++        end
++
++    elseif J.Step == "render" then
++        -- blocks until Maschine's audio export is done
++        local Dir, Why = Render.renderAll(J.Job.ProjectName, Export.SD_ROOT, self.Controller, J.Job.Log,
++                                          Export.mutedObjects(J.Job))
++        if Dir then J.Job.StemDir = Dir else J.Job.Log("  no audio rendered: " .. tostring(Why)) end
++        if J.BackToTimeline then Render.showTimeline(J.Job.Log) end
++        J.Step = "write"
++
++    elseif J.Step == "write" then
++        self:setExportText("Exporting to Ableton...\n\nwriting the Live set")
++        J.Step = "complete"
++
++    elseif J.Step == "complete" then
++        self:exportFinished(Export.complete(J.Job))
++    end
++
++end
++
++------------------------------------------------------------------------------------------------------------------------
++-- SAMPLES: relink_samples.py (next to the export scripts) runs in the background, writing its lines
++-- (KIND<TAB>fields) to a status file that the timer reads; its last line is END.
++
++local RELINK_SCRIPT = "/run/media/mmcblk0p1/Native Instruments/Maschine Resources/Custom/3.7.3/Scripts/Shared/AbletonExport/relink_samples.py"
++local RELINK_STATUS = "/tmp/relink-status.txt"
++
++function FilePageMK3:fixSamples(Apply)
++
++    if self.ExportJob or self.FixJob or self.OpenJob then return end
++    local F = io.open(RELINK_SCRIPT, "r")
++    if not F then
++        self.ExportStatus = "Missing samples: relink_samples.py is not\ninstalled next to the export scripts."
++        self:setExportText(self.ExportStatus)
++        return
++    end
++    F:close()
++    os.remove(RELINK_STATUS)
++    os.execute("cd /tmp && python3 -I '" .. RELINK_SCRIPT .. "' --open" .. (Apply and " --apply" or "")
++               .. " > " .. RELINK_STATUS .. " 2>&1 < /dev/null &")
++    self.FixJob = { Apply = Apply, Started = os.time() }
++    self.FixReady = nil
++    self.ExportStatus = nil
++    self:setExportText(Apply and "Relinking samples...\n\nwriting the project" or "Missing samples...\n\nreading the project")
++    self:updateScreenButtons()
++    self.Controller:setTimer(self, 2)
++
++end
++
++function FilePageMK3:fixPoll()
++
++    local J = self.FixJob
++    local Lines = {}
++    local F = io.open(RELINK_STATUS, "r")
++    if F then
++        for Line in F:lines() do Lines[#Lines + 1] = Line end
++        F:close()
++    end
++    local Ended, Step = false, nil
++    for _, Line in ipairs(Lines) do
++        if Line:match("^END\t") then Ended = true end
++        Step = Line:match("^STEP\t(.*)") or Step
++    end
++    if not Ended then
++        if os.time() - J.Started > 1200 then
++            self:fixFinished("Missing samples: no answer after 20 minutes.\nSee " .. RELINK_STATUS)
++            return
++        end
++        if Step and self.ExportMenu then
++            self:setExportText((J.Apply and "Relinking samples...\n\n" or "Missing samples...\n\n") .. Step)
++        end
++        self.Controller:setTimer(self, 2)
++        return
++    end
++
++    local Missing, Found, Fixed, NotFound, Notes = 0, 0, nil, {}, {}
++    for _, Line in ipairs(Lines) do
++        local Kind, Rest = Line:match("^(%u+)\t(.*)$")
++        local Fields = {}
++        for Field in ((Rest or "") .. "\t"):gmatch("(.-)\t") do Fields[#Fields + 1] = Field end
++        if Kind == "PROJECT" then
++            Missing, Found = tonumber(Fields[2]) or 0, tonumber(Fields[3]) or 0
++        elseif Kind == "NOTFOUND" or Kind == "AMBIGUOUS" then
++            NotFound[#NotFound + 1] = "  " .. (Fields[2] or ""):match("[^/]*$")
++        elseif Kind == "FIXED" then
++            Fixed = tonumber(Fields[2]) or 0
++        elseif Kind == "WARN" or Kind == "ERROR" or Kind == "NOTHING" then
++            Notes[#Notes + 1] = Fields[1]
++        end
++    end
++
++    local Text
++    if J.Apply and Fixed then
++        Text = Fixed .. " samples relinked, project reopened.\nOriginal: SD card/Native Instruments/\nRelink Backups"
++    elseif not J.Apply and Missing > 0 then
++        Text = Missing .. " missing, " .. Found .. " found on the Maschine."
++        if Found > 0 then
++            Text = Text .. "\nPress FIX to relink them and reopen\nthe project (don't save it before)."
++            self.FixReady = true
++        end
++    else
++        Text = ""
++    end
++    if #NotFound > 0 then Text = Text .. "\nNot on the Maschine:\n" .. table.concat(NotFound, "\n") end
++    if #Notes > 0 then Text = Text .. (Text ~= "" and "\n" or "") .. table.concat(Notes, "\n") end
++    if Text == "" then Text = "Missing samples: no result.\nSee " .. RELINK_STATUS end
++    self:fixFinished(Text)
++
++end
++
++function FilePageMK3:fixFinished(Text)
+ 
++    self.FixJob = nil
++    self.ExportStatus = Text:sub(1, 600)
++    if self.ExportMenu then self:setExportText(self.ExportStatus) end
++    self:updateScreenButtons()
++
+ end
+ 
++function FilePageMK3:exportFinished(Success, Msg, Path)
++
++    self.ExportJob = nil
++    local Status
++    if Success then
++        Status = Msg .. "\n\n" .. tostring(Path):gsub("^/run/media/mmcblk0p1", "SD:")
++    elseif Msg and tostring(Msg):find("^Export failed") then
++        Status = tostring(Msg) .. "\n\nsee export-log.txt on the SD card"
++    else
++        Status = tostring(Msg)
++    end
++    self.ExportResult = Success and "DONE" or "FAILED"
++    self.ExportStatus = Status:sub(1, 600)
++    if self.ExportMenu then self:setExportText(self.ExportStatus) end
++    self:updateScreenButtons()
++
++end
++
+ ------------------------------------------------------------------------------------------------------------------------
+ 
+ function FilePageMK3:onShow(Show)
+ 
+     if Show then
++        self:refreshProjects()
++        self.OpenMessage = nil
++        if self.ExportMenu then self:setExportMenu(false) end
+         self.RecentFiles:setFocusItem(0)
+         self.RecentFiles:setAlign()
+     end
+@@ -90,8 +340,28 @@
+ 
+ function FilePageMK3:updateScreenButtons()
+ 
+-    local RecentsAvailable = NI.APP.getRecentFilesSize() > 0
++    if self.ExportMenu then
++        local Labels = { "AUDIO", "ABLETON", self.FixReady and "FIX" or "SAMPLES", "BACK" }
++        for Index = 5, 8 do
++            self.Screen.ScreenButton[Index]:setText(Labels[Index - 4])
++            self.Screen.ScreenButton[Index]:setVisible(Labels[Index - 4] ~= "")
++            self.Screen.ScreenButton[Index]:setEnabled(Labels[Index - 4] ~= "")
++            self.Screen.ScreenButton[Index]:setSelected(false)
++        end
++        PageMaschine.updateScreenButtons(self)
++        return
++    end
+ 
++    local RecentsAvailable = self:listSize() > 0
++
++    self.Screen.ScreenButton[5]:setText("EXPORT")
++    self.Screen.ScreenButton[5]:setVisible(true)
++    self.Screen.ScreenButton[5]:setEnabled(true)
++    self.Screen.ScreenButton[5]:setSelected(false)
++    self.Screen.ScreenButton[7]:setText("PROJECTS")
++    self.Screen.ScreenButton[7]:setVisible(true)
++    self.Screen.ScreenButton[8]:setText("LOAD")
++
+     self.Screen.ScreenButton[6]:setEnabled(NI.APP.isNativeOS())
+     self.Screen.ScreenButton[6]:setVisible(NI.APP.isNativeOS())
+     self.Screen.ScreenButton[6]:setText("STORAGE")
+@@ -109,6 +379,27 @@
+ 
+ function FilePageMK3:onScreenButton(Button, Pressed)
+ 
++    if Pressed and self.ExportMenu and Button >= 5 then
++        if self.ExportJob or self.FixJob then return end  -- export or sample search running
++
++        if Button == 5 then
++            -- Export audio (original behaviour)
++            self:setExportMenu(false)
++            NHLController:getPageStack():popToBottomPage()
++            NI.GUI.DialogAccess.openAudioExport(App)
++        elseif Button == 6 then
++            self:exportAbleton()
++        elseif Button == 7 then
++            self:fixSamples(self.FixReady == true)
++        elseif Button == 8 then
++            self:setExportMenu(false)
++        end
++
++        PageMaschine.onScreenButton(self, Button, Pressed)
++        return
++
++    end
++
+     if Pressed then
+ 
+         if Button == 1 then
+@@ -135,9 +426,8 @@
+ 
+         elseif Button == 5 then
+ 
+-            -- Export
+-            NHLController:getPageStack():popToBottomPage()
+-            NI.GUI.DialogAccess.openAudioExport(App)
++            -- Export: choose AUDIO or ABLETON
++            self:setExportMenu(true)
+ 
+         elseif Button == 6 and self.Screen.ScreenButton[6]:isEnabled() then
+ 
+@@ -178,9 +468,153 @@
+ 
+ function FilePageMK3:loadSelectedRecentFile()
+ 
+-    if self:getRecentsEnabled() and NI.APP.getRecentFilesSize() > 0 then
++    if not self:getRecentsEnabled() or self:listSize() == 0 then return end
++    local P = self.Projects[self.RecentFiles:getFocusItem() + 1]
++    if not P then
+         NI.HW.ProjectFileCommands.loadRecentProject(App, self.RecentFiles:getFocusItem())
++        return
++    end
++    -- in Maschine's recent list: its own loading (with its dialogs, e.g. for missing samples)
++    local Recent = self:recentIndexOf(P)
++    if Recent then
++        self:hideOpenMessage()
++        NI.HW.ProjectFileCommands.loadRecentProject(App, Recent)
++        return
++    end
++    -- LOAD again after the "unsaved changes" message: load and discard them
++    self:openProject(P, self.OpenMessage ~= nil and self.ConfirmPath == P.path)
++
++end
++
++------------------------------------------------------------------------------------------------------------------------
++-- Project list: every .mxprj in the Projects folder, newest first
++
++FilePageMK3.PROJECTS_DIR = "/run/media/mmcblk0p1/Native Instruments/Maschine 3/Projects"
++FilePageMK3.OPEN_HELPER = "/run/media/mmcblk0p1/Native Instruments/Maschine Resources/Custom/3.7.3/Scripts/Shared/AbletonExport/open_project.py"
++FilePageMK3.OPEN_RESULT = "/tmp/maschine-open-project.txt"
++
++local function shellQuote(S)
++    return "'" .. tostring(S):gsub("'", "'\\''") .. "'"
++end
++
++-- index of a project in Maschine's recent list (it may hold names or paths), or nil
++function FilePageMK3:recentIndexOf(P)
++
++    local Found
++    pcall(function()
++        for i = 0, NI.APP.getRecentFilesSize() - 1 do
++            local R = tostring(NI.APP.getRecentFilenameAt(i) or "")
++            if R == P.path or R == P.name or R == P.name .. ".mxprj" or R:match("([^/]+)%.mxprj$") == P.name then
++                Found = i
++                return
++            end
++        end
++    end)
++    return Found
++
++end
++
++function FilePageMK3:listSize()
++
++    if #self.Projects > 0 then return #self.Projects end
++    return NI.APP.getRecentFilesSize()
++
++end
++
++function FilePageMK3:refreshProjects()
++
++    local Ok = pcall(function()
++        local List = "/tmp/maschine-projects.txt"
++        os.execute("ls -t " .. shellQuote(FilePageMK3.PROJECTS_DIR) .. "/*.mxprj > " .. List .. " 2>/dev/null")
++        local Current = ""
++        pcall(function() Current = App:getProject():getCurrentProjectDisplayName() or "" end)
++        local Projects = {}
++        local F = io.open(List, "r")
++        if F then
++            for Line in F:lines() do
++                local Name = Line:match("([^/]+)%.mxprj$")
++                if Name then
++                    Projects[#Projects + 1] = { path = Line, name = Name, label = (Name == Current and "> " or "  ") .. Name }
++                end
++            end
++            F:close()
++        end
++        self.Projects = Projects
++    end)
++    if not Ok then self.Projects = {} end
++    pcall(function() self.RecentFiles:setFocusItem(0) self.RecentFiles:setAlign() end)
++
++end
++
++function FilePageMK3:showOpenMessage(Text)
++
++    self.OpenMessage = Text
++    self.ExportLines = {}
++    for Line in (Text .. "\n"):gmatch("(.-)\n") do self.ExportLines[#self.ExportLines + 1] = Line end
++    self.ExportText:setFocusItem(0)
++    self.ExportText:setAlign()
++    pcall(function() self.ExportText:forceAlign() end)
++    self.ExportText:setVisible(Text ~= nil)
++    self.RecentFiles:setVisible(Text == nil)
++    self.Screen.ScreenRight.DisplayBar:setFlex(Text and self.ExportText or self.RecentFiles)
++
++end
++
++function FilePageMK3:hideOpenMessage()
++
++    if not self.OpenMessage then return end
++    self.OpenMessage = nil
++    self.ExportText:setVisible(false)
++    self.RecentFiles:setVisible(true)
++    self.Screen.ScreenRight.DisplayBar:setFlex(self.RecentFiles)
++
++end
++
++function FilePageMK3:openProject(P, Discard)
++
++    if self.OpenJob or self.ExportJob or self.FixJob then return end
++    os.remove(FilePageMK3.OPEN_RESULT)
++    local Cmd = string.format("python3 %s %s %s%s > /dev/null 2>&1 &", shellQuote(FilePageMK3.OPEN_HELPER),
++        shellQuote(P.path), shellQuote(FilePageMK3.OPEN_RESULT), Discard and " --discard" or "")
++    os.execute(Cmd)
++    self.OpenJob = { project = P, ticks = 0 }
++    self.ConfirmPath = nil
++    self:showOpenMessage("Opening " .. P.name .. " ...")
++    self.Controller:setTimer(self, 5)
++
++end
++
++function FilePageMK3:checkOpenJob()
++
++    local J = self.OpenJob
++    J.ticks = J.ticks + 1
++    local F = io.open(FilePageMK3.OPEN_RESULT, "r")
++    local Result = F and F:read("*l")
++    if F then F:close() end
++    if not Result then
++        if J.ticks < 600 then self.Controller:setTimer(self, 5) else self.OpenJob = nil end
++        return
+     end
++    self.OpenJob = nil
++    if Result == "OK" then
++        self:hideOpenMessage()
++        self:refreshProjects()
++    elseif Result == "UNSAVED" then
++        self.ConfirmPath = J.project.path
++        self:showOpenMessage("The open project has unsaved changes.\n\nSave it first (SAVE), or press LOAD again\nto open " .. J.project.name .. " without saving.")
++    elseif Result:find("dialog") then
++        -- Maschine wants to show a dialog (e.g. Missing Sample), which this way can't: it is now in the recent
++        -- list, so load it again Maschine's own way, dialog included
++        local Recent = self:recentIndexOf(J.project)
++        if Recent then
++            self:hideOpenMessage()
++            NI.HW.ProjectFileCommands.loadRecentProject(App, Recent)
++        else
++            self:showOpenMessage(J.project.name .. " needs a dialog (e.g. missing samples)\nand is only partly loaded: don't save it.\nOpen it with the browser (BROWSE > Projects).")
++        end
++    else
++        self:showOpenMessage("Could not open " .. J.project.name .. ":\n" .. (Result:gsub("^ERROR ", "")))
++    end
+ 
+ end
+ 
+@@ -205,7 +639,7 @@
+ 
+ function FilePageMK3:onWheelButton(Pressed)
+ 
+-    if Pressed then
++    if Pressed and not self.ExportMenu then
+ 
+         self:loadSelectedRecentFile()
+ 
+@@ -217,6 +651,7 @@
+ 
+ function FilePageMK3:onWheel(Inc)
+ 
++    if self.OpenMessage and not self.OpenJob then self:hideOpenMessage() self.ConfirmPath = nil end
+     if self:getRecentsEnabled() then
+         self.RecentFiles:shiftFocusItem(Inc)
+     end
+@@ -237,8 +672,9 @@
+ 
+ function FilePageMK3:getAccessibleParamDescriptionByIndex(EncoderIdx)
+     
++    local P = self.Projects[self.RecentFiles:getFocusItem() + 1]
+     local FileName = (EncoderIdx == 8 and self:getRecentsEnabled())
+-        and NI.APP.getRecentFilenameAt(self.RecentFiles:getFocusItem())
++        and (P and P.name or NI.APP.getRecentFilenameAt(self.RecentFiles:getFocusItem()))
+         or ""
+     return FileName, "", "", ""
+ 

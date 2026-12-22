@@ -1,0 +1,165 @@
+--- a/Scripts/Shared/Pages/Dialogs/TextInputPage.lua
++++ b/Scripts/Shared/Pages/Dialogs/TextInputPage.lua
+@@ -1,4 +1,10 @@
+ ------------------------------------------------------------------------------------------------------------------------
++-- Custom/3.7.3 copy of the built-in Shared/Pages/Dialogs/TextInputPage.lua (the rename / text keyboard screen), with
++-- one addition (ArturiaCapture): screen button 1, ARTURIA, takes the sound the MiniFreak on the Maschine's USB port
++-- plays right now (unsaved tweaks included) and keeps it under the name confirmed with ENTER, for the Ableton
++-- export: a group of that name becomes a MiniFreak V track holding exactly that sound.
++-- Reading and converting is done by Scripts/Shared/AbletonExport/minifreak_capture.py; read-only on the synth.
++------------------------------------------------------------------------------------------------------------------------
+ 
+ require "Scripts/Shared/Pages/PageMaschine"
+ require "Scripts/Shared/Helpers/MaschineHelper"
+@@ -68,7 +74,7 @@
+ 
+     self.Screen = ScreenMaschine(self)
+ 
+-    self.ButtonBarLeft = self.Screen:addScreenButtonBar(self.Screen.ScreenLeft, {"", "", "", ""}, "HeadButton")
++    self.ButtonBarLeft = self.Screen:addScreenButtonBar(self.Screen.ScreenLeft, {"ARTURIA", "", "", ""}, "HeadButton")
+     self.ButtonBarRight = self.Screen:addScreenButtonBar(self.Screen.ScreenRight,
+         {"SPACE", "BACKSPACE", "CANCEL", "ENTER"}, "HeadButton")
+ 
+@@ -104,12 +110,98 @@
+     self:setKeyboard(0)
+ 
+     self.Container:setFlex(Space)
+-    self.ButtonBarLeft:setActive(false)
++    for i = 2, 4 do
++        self.Screen.ScreenButton[i]:setEnabled(false)
++    end
++    self.Screen.ScreenButton[1]:setEnabled(true)
++    self.Screen.ScreenButton[1]:setVisible(true)
++
++end
++
++------------------------------------------------------------------------------------------------------------------------
++-- ArturiaCapture
++
++TextInputPage.SD_ROOT = "/run/media/mmcblk0p1"
++TextInputPage.CAPTURE_SCRIPT = TextInputPage.SD_ROOT
++    .. "/Native Instruments/Maschine Resources/Custom/3.7.3/Scripts/Shared/AbletonExport/minifreak_capture.py"
++TextInputPage.SOUNDS_DIR = TextInputPage.SD_ROOT .. "/Native Instruments/Maschine 3/MiniFreak Sounds"
++TextInputPage.CAPTURE_FILES = { "state.bin", "preset.mnfx", "raw.bin" }
++
++local function shellQuote(S)
++    return "'" .. S:gsub("'", "'\\''") .. "'"
++end
++
++-- a name usable as a file name
++function TextInputPage.safeName(Name)
++    local S = (Name or ""):gsub('[/\\:%*%?"<>|%c]', "_"):gsub("^%s+", ""):gsub("%s+$", "")
++    return S ~= "" and S or "MiniFreak"
++end
++
++function TextInputPage.projectName()
++    local Name = "Maschine Project"
++    pcall(function() Name = App:getProject():getCurrentProjectDisplayName() or Name end)
++    return Name
++end
++
++-- where a capture kept under Name lives: <SOUNDS_DIR>/<project>/<name>.state (MiniFreak V plug-in state, what the
++-- export uses), .mnfx (MiniFreak V preset) and .raw (the synth's own bytes)
++TextInputPage.CAPTURE_EXT = { ["state.bin"] = "state", ["preset.mnfx"] = "mnfx", ["raw.bin"] = "raw" }
++function TextInputPage.capturePath(Project, Name, File)
++    local Ext = TextInputPage.CAPTURE_EXT[File] or File
++    return TextInputPage.SOUNDS_DIR .. "/" .. TextInputPage.safeName(Project) .. "/" .. TextInputPage.safeName(Name) .. "." .. Ext
++end
++
++function TextInputPage:showArturiaMessage(Text)
++    self.LeftLabel:setText(Text)
++end
++
++function TextInputPage:captureMiniFreak()
++    local Pending = TextInputPage.SOUNDS_DIR .. "/.pending"
++    local Line
++    local Ok, Err = pcall(function()
++        os.execute("mkdir -p " .. shellQuote(Pending))
++        local P = io.popen("python3 " .. shellQuote(TextInputPage.CAPTURE_SCRIPT) .. " capture " .. shellQuote(Pending) .. " 2>&1")
++        Line = P:read("*a") or ""
++        P:close()
++    end)
++    if not Ok then
++        self:showArturiaMessage("ARTURIA\n\nCould not start the MiniFreak reader:\n" .. tostring(Err))
++        return
++    end
++    local Name = Line:match("OK\t([^\n]*)")
++    if Name then
++        self.ArturiaPending = Pending
++        self:setEditedText(Name)
++        self:showArturiaMessage("MINIFREAK: " .. Name .. "\n\nSound taken from the MiniFreak,\ntweaks included.\n\n"
++            .. "ENTER keeps it with this name;\na group named like this exports\nwith it as MiniFreak V.")
++    else
++        self.ArturiaPending = nil
++        local Why = Line:match("ERROR\t([^\n]*)") or Line:sub(1, 120)
++        self:showArturiaMessage("ARTURIA\n\n" .. Why)
++    end
++end
+ 
++-- ENTER with a capture taken: keep it under the confirmed name
++function TextInputPage:keepArturiaCapture(Name)
++    local Pending = self.ArturiaPending
++    self.ArturiaPending = nil
++    if not Pending or not Name or Name == "" then return end
++    pcall(function()
++        local Project = TextInputPage.projectName()
++        local Dir = TextInputPage.capturePath(Project, Name, "state.bin"):match("^(.*)/[^/]*$")
++        os.execute("mkdir -p " .. shellQuote(Dir))
++        for _, File in ipairs(TextInputPage.CAPTURE_FILES) do
++            local To = TextInputPage.capturePath(Project, Name, File)
++            os.remove(To)
++            os.rename(Pending .. "/" .. File, To)
++        end
++    end)
+ end
+ 
+ ------------------------------------------------------------------------------------------------------------------------
+ 
++------------------------------------------------------------------------------------------------------------------------
++
+ function TextInputPage:setEditedText(Text, PasswordTimerRunning)
+ 
+     self.TextResult = Text
+@@ -148,6 +240,7 @@
+ 
+ function TextInputPage:setStrings(Message, Prefill)
+ 
++    self.ArturiaPending = nil
+     self.LeftLabel:setText(Message)
+     self:setEditedText(Prefill)
+ 
+@@ -218,6 +311,7 @@
+ 
+         self:setEditedText("")
+         self.IsPasswordMode = false
++        self.ArturiaPending = nil
+ 
+         if self.LastJogWheelMode then
+             NHLController:setJogWheelMode(self.LastJogWheelMode)
+@@ -253,8 +347,12 @@
+ 
+     if Pressed then
+ 
+-        if Idx == 5 then
++        if Idx == 1 then
++
++            self:captureMiniFreak()
+ 
++        elseif Idx == 5 then
++
+             self:space()
+ 
+         elseif Idx == 6 then
+@@ -263,10 +361,12 @@
+ 
+         elseif Idx == 7 then
+ 
++            self.ArturiaPending = nil
+             App:getHardwareInputManager():onHWTextResult()
+ 
+         elseif Idx == 8 then
+ 
++            self:keepArturiaCapture(self.TextResult)
+             App:getHardwareInputManager():onHWTextResult(self.TextResult)
+ 
+         end

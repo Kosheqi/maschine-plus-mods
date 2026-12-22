@@ -1,0 +1,42 @@
+PANEL page for Maschine+: license
+=================================
+
+The files of this example are under the MIT license below: README.txt, PanelPage.lua, make_overlay.py,
+panel_design.py and the pictures, and in Custom/3.7.3 the page, its stylesheet and its pictures:
+
+  Custom/3.7.3/Scripts/Maschine/MaschineMH1071/Pages/PanelPage.lua
+  Custom/3.7.3/stylesheets/Maschine/HW/MaschineMH1071/PanelPage.txt
+  Custom/3.7.3/pictures/Maschine/HW/MH1071/Panel/*.png
+
+Three files of Custom/3.7.3 are not under the MIT license. They are copies of Maschine's own files, as Maschine
+3.7.3 exports them with Custom Resources, with a few lines added by make_overlay.py:
+
+  Custom/3.7.3/Scripts/Maschine/MaschineMH1071/MaschineControllerMH1071.lua
+  Custom/3.7.3/Scripts/Maschine/MaschineMK3/Pages/ControlPageMK3.lua
+  Custom/3.7.3/stylesheets/Maschine/HW/MaschineMH1071/MaschineMH1071Styles.txt
+
+They remain the property of inMusic NI GmbH and are in this archive only so that the overlay works.
+
+--------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 inMusic NI GmbH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

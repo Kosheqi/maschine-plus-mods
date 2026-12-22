@@ -1,0 +1,1 @@
+<MidiNoteEvent Time="{{TIME}}" Duration="{{DURATION}}" Velocity="{{VELOCITY}}" VelocityDeviation="0" OffVelocity="64" Probability="1" IsEnabled="true" NoteId="{{NOTE_ID}}" />

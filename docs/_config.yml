@@ -1,0 +1,12 @@
+title: Maschine+ Mods
+description: Ableton export, MiniFreak capture and instrument panels for the Maschine+ (standalone, Maschine 3.7.3)
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+aux_links:
+  "Source on GitHub":
+    - "https://github.com/OWNER/maschine-plus-mods"
+footer_content: "Community project, not affiliated with Native Instruments, inMusic, Arturia or Ableton. All trademarks belong to their owners."

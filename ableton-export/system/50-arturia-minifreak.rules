@@ -1,0 +1,2 @@
+# Arturia MiniFreak: let Maschine (user ni-maschine) read presets over USB (ARTURIA button), like NI devices
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1c75", ATTRS{idProduct}=="0602", MODE="0666", GROUP="ni-maschine"
