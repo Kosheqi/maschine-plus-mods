@@ -87,17 +87,21 @@ put_tree() {
 
 # patch one Maschine file: $1 = path below Custom/3.7.3, $2 = text that marks our version, $3 = stage dir
 patch_file() {
-  local F="$1" MARK="$2" OUT="$3/$1" BASE="$STAGE/base" FROM
+  local F="$1" MARK="$2" OUT="$3/$1" BASE="$STAGE/base" FROM PATCHES="$HERE/ableton-export/patches"
   mkdir -p "$(dirname "$OUT")"
   if exists "$CUSTOM/$F" && ! R "grep -q $(q "$MARK") $(q "$CUSTOM/$F")"; then
     fetch "$CUSTOM/$F" "$BASE"; FROM="the custom version already on the card (another mod)"
+  elif exists "$CUSTOM/$F" && fetch "$CUSTOM/$F" "$STAGE/ours" &&
+       patch -R -f -s -o "$BASE" "$STAGE/ours" < "$PATCHES/$F.patch" > "$STAGE/patch.log" 2>&1; then
+    # already installed: take our patch back out, so changes of other mods in the same file stay
+    rm -f "$STAGE/ours" "$BASE.orig" "$BASE.rej"; FROM="the version on the card, updated"
   elif exists "$BUILTIN/$F"; then
     fetch "$BUILTIN/$F" "$BASE"; FROM="your Maschine's own file"
   else
     fail "Maschine's own $F is missing. On the Maschine+: Settings > System > Advanced > Custom Resources > EXPORT,
        then run the installer again."
   fi
-  patch -s -o "$OUT" "$BASE" < "$HERE/ableton-export/patches/$F.patch" > "$STAGE/patch.log" 2>&1 || {
+  patch -s -o "$OUT" "$BASE" < "$PATCHES/$F.patch" > "$STAGE/patch.log" 2>&1 || {
     cat "$STAGE/patch.log" >&2
     fail "$F: the patch doesn't fit $FROM (another Maschine version, or a mod that changed the same lines)"
   }
